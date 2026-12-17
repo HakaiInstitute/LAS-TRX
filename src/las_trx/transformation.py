@@ -1,4 +1,4 @@
-"""Coordinate transformation logic separated from UI threading."""
+"""Batch coordinate transformation of LAS/LAZ files."""
 
 import contextlib
 import copy
@@ -7,6 +7,7 @@ import multiprocessing
 import os
 from collections.abc import Callable, Iterator
 from concurrent import futures
+from dataclasses import dataclass
 from pathlib import Path
 
 import laspy
@@ -19,7 +20,7 @@ from pyproj import CRS
 
 from las_trx.config import TransformConfig
 from las_trx.constants import ProcessingConstants
-from las_trx.file_operations import ensure_output_extension, validate_file_paths
+from las_trx.file_operations import FileOperationError, ensure_output_extension, validate_file_paths
 from las_trx.vlr import TrxGeoAsciiParamsVlr, TrxGeoKeyDirectoryVlr
 
 
@@ -29,140 +30,192 @@ class TransformationError(Exception):
     pass
 
 
-class TransformationManager:
-    """Manages coordinate transformation operations without threading concerns."""
+@dataclass(frozen=True)
+class Progress:
+    """Fraction of all point chunks in the batch transformed so far (0.0 to 1.0)."""
 
-    def __init__(self, config: TransformConfig, input_pattern: str, output_pattern: str) -> None:
-        self.config = config
-        self.input_pattern = Path(input_pattern)
-        self.output_pattern = output_pattern
+    fraction: float
 
-        # Discover input files
-        self.input_files = [f for f in self.input_pattern.parent.glob(self.input_pattern.name) if f.is_file()]
-        self.output_files = [ensure_output_extension(Path(output_pattern.format(f.stem))) for f in self.input_files]
 
-        # Validate file paths
-        validate_file_paths(self.input_files, self.output_files)
+@dataclass(frozen=True)
+class FileDone:
+    """A file was transformed successfully."""
 
-        # Calculate processing parameters
-        self.total_iterations = self._calculate_total_iterations()
-        self.num_workers = min(config.max_workers, os.cpu_count() or 1)
+    input_file: Path
+    output_file: Path
 
-        # Progress tracking
-        self.manager, self.lock, self.current_iter = self.create_progress_tracker()
 
-        # Logging
-        logger.info(f"Found {len(self.input_files)} input files")
-        logger.info(f"Transform config: {self.config}")
-        logger.info(f"Input CRS\\n{self.config.origin.crs.to_wkt(pretty=True)}")
-        logger.info(f"Output CRS\\n{self.config.destination.crs.to_wkt(pretty=True)}")
-        logger.info(f"Total iterations until complete: {self.total_iterations}")
-        logger.info(f"CPU process pool size: {self.num_workers}")
+@dataclass(frozen=True)
+class FileFailed:
+    """A file failed to transform. Its partial output, if any, has been removed."""
 
-    def _calculate_total_iterations(self) -> int:
-        """Calculate total number of processing iterations."""
-        logger.info("Calculating total number of processing iterations")
-        total = 0
-        for input_file in self.input_files:
-            with laspy.open(str(input_file)) as las_file:
-                point_count = las_file.header.point_count
-                chunks = math.ceil(point_count / ProcessingConstants.DEFAULT_CHUNK_SIZE)
-                total += chunks
-                logger.debug(f"{input_file.name}: {point_count} points, {chunks} chunks")
-        return total
+    input_file: Path
+    output_file: Path
+    error: Exception
 
-    def create_progress_tracker(self) -> tuple[multiprocessing.Manager, multiprocessing.RLock, multiprocessing.Value]:
-        """Create shared progress tracking objects."""
-        manager = multiprocessing.Manager()
-        lock = manager.RLock()
-        current_iter = manager.Value("i", 0)
-        return manager, lock, current_iter
 
-    def execute_transformations(
-        self, progress_callback: Callable[[int], None] | None = None
-    ) -> Iterator[tuple[Path, Path, Exception | None]]:
-        """Execute transformations and yield results.
+BatchEvent = Progress | FileDone | FileFailed
 
-        Args:
-            progress_callback: Optional callback for progress updates
 
-        Yields:
-            Tuples of (input_file, output_file, exception_or_none)
-        """
-        with futures.ProcessPoolExecutor(max_workers=self.num_workers) as pool:
-            # Submit all transformation jobs
-            future_to_files = {}
-            for input_file, output_file in zip(self.input_files, self.output_files):
-                future = pool.submit(
-                    transform_file,
-                    self.config,
+def plan_batch(input_pattern: str, output_pattern: str) -> list[tuple[Path, Path]]:
+    """Resolve the input glob and output format string into (input, output) file pairs.
+
+    Args:
+        input_pattern: Input path; its file name may contain glob wildcards, e.g. ``/data/*.laz``.
+        output_pattern: Output path; ``{}`` is replaced by each input file's stem. ``.laz`` is
+            appended when there is no extension.
+
+    Raises:
+        FileOperationError: If nothing matches, an output would overwrite an input, or two
+            inputs map to the same output.
+    """
+    pattern = Path(input_pattern)
+    input_files = sorted(f for f in pattern.parent.glob(pattern.name) if f.is_file())
+    if not input_files:
+        raise FileOperationError(f"No input files match {input_pattern}")
+
+    output_files = [ensure_output_extension(Path(output_pattern.format(f.stem))) for f in input_files]
+    validate_file_paths(input_files, output_files)
+    return list(zip(input_files, output_files))
+
+
+def run_batch(
+    config: TransformConfig,
+    jobs: list[tuple[Path, Path]],
+    *,
+    should_stop: Callable[[], bool] = lambda: False,
+    poll_interval: float = 0.1,
+) -> Iterator[BatchEvent]:
+    """Transform each (input, output) pair in a process pool, yielding events as work progresses.
+
+    ``should_stop`` is polled every ``poll_interval`` seconds. Once it returns True, queued files
+    are cancelled, running files stop at their next chunk and have their partial output removed,
+    and the iterator ends without yielding further events.
+    """
+    total_chunks = sum(_count_chunks(input_file) for input_file, _ in jobs)
+    num_workers = max(1, min(config.max_workers, os.cpu_count() or 1))
+
+    logger.info(f"Found {len(jobs)} input files")
+    logger.info(f"Transform config: {config}")
+    logger.info(f"Input CRS\n{config.origin.crs.to_wkt(pretty=True)}")
+    logger.info(f"Output CRS\n{config.destination.crs.to_wkt(pretty=True)}")
+    logger.info(f"Total chunks until complete: {total_chunks}")
+    logger.info(f"CPU process pool size: {num_workers}")
+
+    with multiprocessing.Manager() as manager:
+        lock = manager.Lock()
+        chunks_done = manager.Value("i", 0)
+        stop_event = manager.Event()
+
+        pool = futures.ProcessPoolExecutor(max_workers=num_workers)
+        try:
+            pending = {
+                pool.submit(_run_job, config, input_file, output_file, lock, chunks_done, stop_event): (
                     input_file,
                     output_file,
-                    self.lock,
-                    self.current_iter,
                 )
-                future_to_files[future] = (input_file, output_file)
+                for input_file, output_file in jobs
+            }
+            in_flight = set(pending)
+            last_fraction = -1.0
 
-            # Process completed futures
-            for future in futures.as_completed(future_to_files):
-                input_file, output_file = future_to_files[future]
-                exception = future.exception()
+            while in_flight:
+                if should_stop():
+                    logger.info("Stopping batch transformation")
+                    stop_event.set()
+                    return
 
-                if exception:
-                    logger.error(f"Error transforming {input_file}: {exception}")
-                else:
-                    logger.info(f"{input_file} -> {output_file}")
+                done, in_flight = futures.wait(in_flight, timeout=poll_interval, return_when=futures.FIRST_COMPLETED)
 
-                yield input_file, output_file, exception
+                fraction = chunks_done.value / total_chunks if total_chunks else 1.0
+                if fraction != last_fraction:
+                    last_fraction = fraction
+                    yield Progress(fraction)
+
+                for future in done:
+                    input_file, output_file = pending[future]
+                    error = future.exception()
+                    if error:
+                        logger.error(f"Error transforming {input_file}: {error}")
+                        yield FileFailed(input_file, output_file, error)
+                    else:
+                        logger.info(f"{input_file} -> {output_file}")
+                        yield FileDone(input_file, output_file)
+        finally:
+            # Also runs if the consumer abandons the iterator; don't leave workers writing files.
+            stop_event.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+
+
+class _Stopped(Exception):  # noqa: N818 - control flow, not an error
+    pass
+
+
+def _run_job(
+    config: TransformConfig,
+    input_file: Path,
+    output_file: Path,
+    lock: object,
+    chunks_done: object,
+    stop_event: object,
+) -> None:
+    """Process-pool entry point: transform one file, reporting chunks to the shared counter."""
+
+    def on_chunk() -> None:
+        with lock:
+            chunks_done.value += 1
+        if stop_event.is_set():
+            raise _Stopped
+
+    try:
+        transform_file(config, input_file, output_file, on_chunk=on_chunk)
+    except BaseException:
+        output_file.unlink(missing_ok=True)
+        raise
+
+
+def _count_chunks(input_file: Path) -> int:
+    with laspy.open(str(input_file)) as las_file:
+        return math.ceil(las_file.header.point_count / ProcessingConstants.DEFAULT_CHUNK_SIZE)
 
 
 def transform_file(
     config: TransformConfig,
     input_file: Path,
     output_file: Path,
-    lock: multiprocessing.RLock,
-    current_iter: multiprocessing.Value,
+    on_chunk: Callable[[], None] = lambda: None,
 ) -> None:
-    """Transform a single LAS file.
+    """Transform a single LAS/LAZ file, writing LAZ when ``output_file`` ends in ``.laz``.
 
-    Args:
-        config: Transformation configuration
-        input_file: Input file path
-        output_file: Output file path
-        lock: Multiprocessing lock for progress tracking
-        current_iter: Shared counter for progress tracking
+    ``on_chunk`` is called after each chunk of points is written; an exception it raises aborts
+    the transformation and propagates unchanged.
 
     Raises:
-        TransformationError: If transformation fails
+        TransformationError: If reading, transforming, or writing fails.
     """
     try:
         transformer = config.build_transformer()
 
         with laspy.open(str(input_file)) as in_las:
-            # Prepare output header
             new_header = prepare_output_header(in_las.header, config, input_file, transformer)
 
-            # Determine LAZ backend
             laz_backend = laspy.LazBackend.Laszip if output_file.suffix == ".laz" else None
             logger.debug(f"Using LAZ backend: {laz_backend}")
 
-            # Process file in chunks
             with laspy.open(str(output_file), mode="w", header=new_header, laz_backend=laz_backend) as out_las:
                 for points in in_las.chunk_iterator(ProcessingConstants.DEFAULT_CHUNK_SIZE):
-                    # Transform coordinates
                     transformed_data = transformer.transform_array(stack_point_dimensions(points))
 
-                    # Update point records
                     points.change_scaling(offsets=new_header.offsets, scales=new_header.scales)
                     points.x = transformed_data[:, 0]
                     points.y = transformed_data[:, 1]
                     points.z = transformed_data[:, 2]
                     out_las.write_points(points)
 
-                    # Update progress
-                    with lock:
-                        current_iter.value += 1
+                    on_chunk()
 
+    except _Stopped:
+        raise
     except Exception as e:
         raise TransformationError(f"Failed to transform {input_file}: {e}") from e
 
