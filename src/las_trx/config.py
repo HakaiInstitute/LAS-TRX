@@ -125,6 +125,15 @@ class TrxReference(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() 
         else:
             raise KeyError(f"No implementation found for {self}")
 
+    @property
+    def vertical_datums(self) -> tuple["TrxVd", ...]:
+        """Vertical datums that csrsrs can transform to or from in this reference frame."""
+        if self == TrxReference.NAD83CSRS:
+            return (TrxVd.GRS80, TrxVd.CGG2013A, TrxVd.CGG2013, TrxVd.HT2_2010v70)
+        if self == TrxReference.WGS84:
+            return (TrxVd.WGS84,)
+        return (TrxVd.GRS80,)
+
     def to_csrsrs(self) -> Reference:
         return Reference[self.name]
 

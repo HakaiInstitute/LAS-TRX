@@ -451,3 +451,11 @@ def test_t_crs_itrf_cart_cgvd28() -> None:
 def test_every_option_maps_to_csrsrs(enum_cls: type) -> None:
     for member in enum_cls:
         assert member.to_csrsrs().name == member.name
+
+
+def test_vertical_datums_by_reference() -> None:
+    assert TrxReference.NAD83CSRS.vertical_datums == (TrxVd.GRS80, TrxVd.CGG2013A, TrxVd.CGG2013, TrxVd.HT2_2010v70)
+    assert TrxReference.WGS84.vertical_datums == (TrxVd.WGS84,)
+    for ref in TrxReference:
+        if ref.value.startswith("ITRF"):
+            assert ref.vertical_datums == (TrxVd.GRS80,)

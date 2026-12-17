@@ -118,12 +118,7 @@ class ConfigurationController:
     def update_vertical_datum_options(reference_text: str, combo_box: QComboBox) -> None:
         """Update vertical datum options based on reference frame."""
         combo_box.clear()
-        if reference_text == "NAD83(CSRS)":
-            combo_box.addItems(["GRS80", "CGVD2013/CGG2013a", "CGVD2013/CGG2013", "CGVD28/HT2_2010v70"])
-        elif reference_text == "WGS84":
-            combo_box.addItems(["WGS84"])
-        else:
-            combo_box.addItems(["GRS80"])
+        combo_box.addItems([vd.value for vd in TrxReference(reference_text).vertical_datums])
 
     @staticmethod
     def create_reference_config(
