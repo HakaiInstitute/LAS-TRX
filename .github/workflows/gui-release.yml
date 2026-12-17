@@ -1,56 +1,69 @@
-name: Create Release
+name: 🖥️ Desktop Build
 
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'packaging/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/gui-release.yml'
   push:
     branches-ignore:
       - '**'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+rc[0-9]+'
-  pull_request:
-    paths:
-      - '.github/workflows/gui-release.yml'
-      - 'pyproject.toml'
-      - 'uv.lock'
+  workflow_dispatch:
+
+permissions: {}
+
 jobs:
-  build-binaries:
-    defaults:
-      run:
-        shell: bash -l {0}
+  build:
+    name: build - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
 
     strategy:
+      fail-fast: false
       matrix:
-        os: [ windows-latest, ubuntu-latest ]
-
-    runs-on: ${{ matrix.os }}
-
+        os:
+          - windows-latest
+          - macos-latest
+          - ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
-      - name: Get tag
-        id: tag
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "tag=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
-          else
-              echo "tag=0.0.0.dev0" >> $GITHUB_ENV
-          fi
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
         with:
           version: "0.13.5"
-          enable-cache: true
+          enable-cache: false
 
       - name: "Set up Python"
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
           python-version: "3.14"
 
+      - name: Set the version from the release tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$ ]] || { echo "Unexpected tag $TAG"; exit 1; }
+          uv version --frozen "${TAG#v}"
+
       - name: Install Linux dependencies
-        if: ${{ runner.os == 'Linux' }}
+        if: runner.os == 'Linux'
         run: >
-          sudo apt-get install
+          sudo apt-get update && sudo apt-get install -y
           '^libxcb.*-dev'
           libx11-xcb-dev
           libglu1-mesa-dev
@@ -60,74 +73,79 @@ jobs:
           libxkbcommon-x11-dev
 
       - name: Install dependencies
-        run: |
-          uv version ${{ env.tag }}
-          uv sync
+        run: uv sync --frozen --no-dev --group freeze
 
-      - name: Build Linux GUI Executable
-        if: ${{ runner.os == 'Linux' }}
-        run: >
-          uv run pyinstaller
-          --onefile
-          --icon="src/las_trx/resources/las-trx.ico"
-          --add-data="src/las_trx/resources/las-trx.ico:resources"
-          --add-data="src/las_trx/resources/*.ui:resources"
-          --name LAS-TRX-v${{ env.tag }}-linux
-          src/las_trx/__main__.py
+      - name: Freeze
+        run: uv run --no-sync pyinstaller packaging/las-trx.spec --noconfirm
 
-      - name: Build Windows GUI Executable
-        if: ${{ runner.os == 'Windows' }}
-        run: >
-          uv run pyinstaller
-          --onefile
-          --windowed
-          --icon="src\las_trx\resources\las-trx.ico"
-          --add-data="src\las_trx\resources\las-trx.ico;resources"
-          --add-data="src\las_trx\resources\*.ui;resources"
-          --name LAS-TRX-v${{ env.tag }}-win64.exe
-          src/las_trx/__main__.py
+      - name: Smoke test
+        timeout-minutes: 10
+        run: uv run --no-sync python packaging/smoke_test.py dist/las-trx/LAS-TRX
 
-      - name: Archive release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.os }}-dist
-          path: dist
-
-  create-release:
-    needs: build-binaries
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Get tag
-        id: tag
-        run: echo "tag=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
-
-      - name: Detect prerelease
-        id: prerelease
-        run: |
-          if echo ${{ env.tag }} | grep -qe '?*.*.*rc*'; then
-              echo "prerelease=true" >> $GITHUB_ENV
-          else
-              echo "prerelease=false" >> $GITHUB_ENV
-          fi
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Create Release
-        id: create_release
-        uses: ncipollo/release-action@v1
+      - name: Build the Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MSYS_NO_PATHCONV: 1  # Otherwise Git Bash turns the /D option into a file path
+        run: |
+          VERSION=$(uv run --no-sync python -c "from importlib.metadata import version; print(version('las-trx'))")
+          command -v iscc || choco install innosetup --no-progress -y
+          iscc "/DAppVersion=$VERSION" packaging/windows/las-trx.iss
+
+      - name: Build the macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          VERSION=$(uv run --no-sync python -c "from importlib.metadata import version; print(version('las-trx'))")
+          mkdir dmg
+          cp -R dist/LAS-TRX.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname LAS-TRX -srcfolder dmg -ov -format UDZO "dist/LAS-TRX-$VERSION-macos-arm64.dmg"
+
+      - name: Build the Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          VERSION=$(uv run --no-sync python -c "from importlib.metadata import version; print(version('las-trx'))")
+          tar -czf "dist/LAS-TRX-$VERSION-linux-x64.tar.gz" -C dist las-trx
+
+      - name: Upload installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          tag: v${{ env.tag }}
-          draft: true
-          prerelease: ${{ env.prerelease }}
-          artifacts: "artifacts/windows-latest-dist/*,artifacts/ubuntu-latest-dist/*"
-          artifactContentType: application/octet-stream
-          generateReleaseNotes: true
+          name: installer-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  # Separate job so the build steps never have write access to the repository
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # Required to upload release assets
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: installer-*
+          path: dist
+          merge-multiple: true
+
+      # Reuses a release already made for the tag on GitHub. rc tags become pre-releases, which the app's
+      # update check ignores.
+      - name: Create the release if it doesn't exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && exit 0
+          PRERELEASE=()
+          [[ "$TAG" =~ rc[0-9]+$ ]] && PRERELEASE=(--prerelease)
+          gh release create "$TAG" --verify-tag --generate-notes "${PRERELEASE[@]}" --repo "$GITHUB_REPOSITORY"
+
+      - name: Upload installers to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
