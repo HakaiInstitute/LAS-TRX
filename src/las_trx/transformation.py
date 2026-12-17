@@ -92,7 +92,7 @@ def run_batch(
     are cancelled, running files stop at their next chunk and have their partial output removed,
     and the iterator ends without yielding further events.
     """
-    total_chunks = sum(_count_chunks(input_file) for input_file, _ in jobs)
+    total_chunks = sum(count_chunks(input_file) for input_file, _ in jobs)
     num_workers = max(1, min(config.max_workers, os.cpu_count() or 1))
 
     logger.info(f"Found {len(jobs)} input files")
@@ -174,7 +174,7 @@ def _run_job(
         raise
 
 
-def _count_chunks(input_file: Path) -> int:
+def count_chunks(input_file: Path) -> int:
     with laspy.open(str(input_file)) as las_file:
         return math.ceil(las_file.header.point_count / ProcessingConstants.DEFAULT_CHUNK_SIZE)
 
