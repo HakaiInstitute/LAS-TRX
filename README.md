@@ -23,7 +23,8 @@ The desktop app is available on the [releases page](https://github.com/HakaiInst
 
 - **Windows:** `LAS-TRX-<version>-windows-x64-setup.exe` installs for the current user, without administrator rights.
 - **macOS (Apple silicon):** open `LAS-TRX-<version>-macos-arm64.dmg` and drag LAS-TRX to Applications.
-- **Linux:** extract `LAS-TRX-<version>-linux-x64.tar.gz` and run `las-trx/LAS-TRX`.
+- **Linux:** extract `LAS-TRX-<version>-linux-x64.tar.gz` and run `las-trx/LAS-TRX`. It needs the system EGL, OpenGL
+  and fontconfig libraries (`libegl1 libgl1 libfontconfig1` on Debian and Ubuntu), which desktop installs normally have.
 
 The installers aren't code signed, so Windows SmartScreen and macOS Gatekeeper warn about them the first time they run.
 

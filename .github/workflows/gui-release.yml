@@ -60,10 +60,14 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$ ]] || { echo "Unexpected tag $TAG"; exit 1; }
           uv version --frozen "${TAG#v}"
 
+      # Qt needs the system OpenGL/EGL and font libraries, which PyInstaller doesn't bundle
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: >
           sudo apt-get update && sudo apt-get install -y
+          libegl1
+          libgl1
+          libfontconfig1
           '^libxcb.*-dev'
           libx11-xcb-dev
           libglu1-mesa-dev
