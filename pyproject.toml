@@ -13,12 +13,12 @@ dependencies = [
     "loguru>=0.7.3",
     "pydantic>=2.9.2",
     "pyproj>=3.7.1",
-    "requests>=2.32.5",
 ]
 
 [project.optional-dependencies]
 gui = [
     "pyqt6>=6.7.1",
+    "requests>=2.32.5",  # upgrade check
 ]
 
 [dependency-groups]
