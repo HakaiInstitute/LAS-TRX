@@ -105,16 +105,19 @@ wheels = [
 ]
 
 [[package]]
-name = "csrspy"
-version = "0.8.0"
+name = "csrsrs"
+version = "0.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pyproj", version = "3.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "pyproj", version = "3.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/73/a9/4b49bc4a42facf1fea46af22255c62714b65dab1b98ff5de0a1903608f2e/csrspy-0.8.0.tar.gz", hash = "sha256:62bd4de447006ad43b7da9a50c9e531dfb4ab6be0c4f821adc31e87e839681f1", size = 45160, upload-time = "2026-10-23T17:42:59.926Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/a7/cbd20ddd0395ae51f559c027346f4cae9311dbea6c14b6d7a62ceac10b96/csrsrs-0.1.0.tar.gz", hash = "sha256:46f59ad8701f347e3a025863c6b9dbc1531449cd5420f069aa1b324208d6d236", size = 38431, upload-time = "2026-12-02T16:32:13.447Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3a/8d/271bd66976efa7e3b8e72dab37c55ad42c844d2a22b136dc48163c0da580/csrspy-0.8.0-py3-none-any.whl", hash = "sha256:b179d2be73046466a6a94377d22abc1289120de5962896d156f4d5028b9497ae", size = 8601, upload-time = "2026-10-23T17:42:58.874Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/62/7aa2e357584b8d8a15c86714eed191a10510cb726337bc2f36f458ca6083/csrsrs-0.1.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:28cf1f582e8da8d94f793cf3b782ead3a3e407cc175597487fe49aa86492816f", size = 4645060, upload-time = "2026-12-02T16:32:06.627Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/b5/8736f53d787b75713dbbac021a99526a3e3d23966f9cfa6867cc81110a9d/csrsrs-0.1.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:965a420a3ac58a0819980eb13066651accc0765f73a96731dc487cb6693be169", size = 5534141, upload-time = "2026-12-02T16:32:08.525Z" },
+    { url = "https://files.pythonhosted.org/packages/80/d3/17ad90a72033790b0fd1c4b8203f43e04c68c5f2921531ab386bfe79e799/csrsrs-0.1.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:d2bafe7ce3203e0f0a54a6e2f589a2e5554ee6f8a83e98c747b6886fc74460e5", size = 5702851, upload-time = "2026-12-02T16:32:10.328Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/ca/a957300f6558193cb4243e0adb11d7249a2512b192e425237ee6e8e9e87f/csrsrs-0.1.0-cp311-abi3-win_amd64.whl", hash = "sha256:2ea56306d4699a68ee35fed217d9a459ace9a2079f02addc5b948e3792879447", size = 5162870, upload-time = "2026-12-02T16:32:12.018Z" },
 ]
 
 [[package]]
@@ -167,7 +170,7 @@ name = "las-trx"
 version = "0.7.0"
 source = { editable = "." }
 dependencies = [
-    { name = "csrspy" },
+    { name = "csrsrs" },
     { name = "laspy" },
     { name = "laszip" },
     { name = "loguru" },
@@ -188,7 +191,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "csrspy", specifier = ">=0.8.0" },
+    { name = "csrsrs", specifier = ">=0.1.0" },
     { name = "laspy", specifier = ">=2.6.1" },
     { name = "laszip", specifier = ">=0.2.3" },
     { name = "loguru", specifier = ">=0.7.3" },

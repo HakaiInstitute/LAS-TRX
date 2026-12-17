@@ -11,7 +11,7 @@ from pathlib import Path
 
 import laspy
 import numpy as np
-from csrspy import CSRSTransformer
+from csrsrs import CSRSTransformer
 from laspy import LasHeader
 from laspy.vlrs.known import WktCoordinateSystemVlr
 from loguru import logger
@@ -136,7 +136,7 @@ def transform_file(
         TransformationError: If transformation fails
     """
     try:
-        transformer = CSRSTransformer(**config.to_csrspy().model_dump(exclude_none=True))
+        transformer = CSRSTransformer(**config.to_csrsrs().model_dump(exclude_none=True))
 
         with laspy.open(str(input_file)) as in_las:
             # Prepare output header
@@ -150,8 +150,7 @@ def transform_file(
             with laspy.open(str(output_file), mode="w", header=new_header, laz_backend=laz_backend) as out_las:
                 for points in in_las.chunk_iterator(ProcessingConstants.DEFAULT_CHUNK_SIZE):
                     # Transform coordinates
-                    data = stack_point_dimensions(points)
-                    transformed_data = np.array(list(transformer(data)))
+                    transformed_data = transformer.transform_array(stack_point_dimensions(points))
 
                     # Update point records
                     points.change_scaling(offsets=new_header.offsets, scales=new_header.scales)
@@ -228,10 +227,8 @@ def write_header_offsets(header: LasHeader, input_file: Path, transformer: CSRST
     """Calculate and set header coordinate offsets based on first chunk."""
     with laspy.open(str(input_file)) as las_file:
         points = next(las_file.chunk_iterator(ProcessingConstants.DEFAULT_CHUNK_SIZE))
-        data = stack_point_dimensions(points)
-
         # Transform coordinates to get representative offset
-        transformed_data = np.array(list(transformer(data)))
+        transformed_data = transformer.transform_array(stack_point_dimensions(points))
         header.offsets = np.min(transformed_data, axis=0)
 
     logger.debug(f"Set offsets: {header.offsets}")
