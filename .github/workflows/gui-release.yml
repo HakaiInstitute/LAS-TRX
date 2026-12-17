@@ -77,7 +77,7 @@ jobs:
           libxkbcommon-x11-dev
 
       - name: Install dependencies
-        run: uv sync --frozen --no-dev --group freeze
+        run: uv sync --frozen --no-dev --group freeze --extra gui
 
       - name: Freeze
         run: uv run --no-sync pyinstaller packaging/las-trx.spec --noconfirm

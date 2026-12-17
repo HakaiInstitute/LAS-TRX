@@ -48,7 +48,15 @@ jobs:
           python-version: ${{ matrix.py }}
 
       - name: Install dependencies
-        run: uv sync --dev
+        run: uv sync --dev --extra gui
 
       - name: Run tests
         run: uv run pytest
+
+      # Last, because it removes the dev group and the gui extra from the environment
+      - name: Check the command line works without Qt
+        shell: bash
+        run: |
+          uv run --no-dev --exact las-trx transform --help > /dev/null
+          if uv run --no-dev --exact las-trx 2> gui.err; then echo "GUI started without PyQt6"; exit 1; fi
+          grep "needs PyQt6" gui.err

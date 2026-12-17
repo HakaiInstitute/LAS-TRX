@@ -177,12 +177,17 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyproj", version = "3.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "pyproj", version = "3.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pyqt6" },
     { name = "requests" },
+]
+
+[package.optional-dependencies]
+gui = [
+    { name = "pyqt6" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "las-trx", extra = ["gui"] },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "ruff" },
@@ -200,12 +205,14 @@ requires-dist = [
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "pydantic", specifier = ">=2.9.2" },
     { name = "pyproj", specifier = ">=3.7.1" },
-    { name = "pyqt6", specifier = ">=6.7.1" },
+    { name = "pyqt6", marker = "extra == 'gui'", specifier = ">=6.7.1" },
     { name = "requests", specifier = ">=2.32.5" },
 ]
+provides-extras = ["gui"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "las-trx", extras = ["gui"] },
     { name = "pre-commit", specifier = ">=4.3.0" },
     { name = "pytest", specifier = ">=7.4.4" },
     { name = "ruff", specifier = ">=0.6.9" },

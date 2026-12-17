@@ -32,8 +32,14 @@ The installers aren't code signed, so Windows SmartScreen and macOS Gatekeeper w
 
 ### Command line
 
-Installing the Python package (e.g. `uv tool install git+https://github.com/HakaiInstitute/LAS-TRX`) also provides
-`las-trx transform`, which transforms one file. Running `las-trx` with no command opens the desktop app.
+Installing the Python package provides `las-trx transform`, which transforms one file:
+
+```shell
+uv tool install git+https://github.com/HakaiInstitute/LAS-TRX                        # command line only
+uv tool install 'las-trx[gui] @ git+https://github.com/HakaiInstitute/LAS-TRX'       # plus the desktop app (PyQt6)
+```
+
+With the `gui` extra, running `las-trx` with no command opens the desktop app.
 
 ```shell
 las-trx transform in.laz out.laz \

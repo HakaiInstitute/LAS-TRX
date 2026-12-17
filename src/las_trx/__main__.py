@@ -28,7 +28,15 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def run_gui() -> None:
-    # Qt is imported here so command-line commands don't need to load it.
+    # Qt is imported here so command-line commands work without the optional "gui" extra.
+    try:
+        import PyQt6  # noqa: F401
+    except ImportError:
+        sys.exit(
+            "The desktop app needs PyQt6, which isn't installed. Install it with the gui extra, e.g.\n"
+            "  uv tool install 'las-trx[gui] @ git+https://github.com/HakaiInstitute/LAS-TRX'\n"
+            "or use the command line: las-trx transform --help"
+        )
     from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QApplication
 
