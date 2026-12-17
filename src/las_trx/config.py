@@ -2,8 +2,8 @@ import enum
 import os
 from datetime import date
 
-from csrspy.enums import CoordType, Reference, VerticalDatum
-from csrspy.utils import date_to_decimal_year
+from csrsrs.enums import CoordType, Reference, VerticalDatum
+from csrsrs.utils import date_to_decimal_year
 from pydantic import BaseModel
 from pyproj.crs import (
     CRS,
@@ -17,7 +17,7 @@ from pyproj.crs.coordinate_operation import UTMConversion
 from pyproj.crs.coordinate_system import Cartesian2DCS
 
 
-class CSRSPYConfig(BaseModel):
+class CSRSRSConfig(BaseModel):
     s_ref_frame: Reference
     s_epoch: float
     s_vd: VerticalDatum
@@ -76,7 +76,7 @@ class TrxVd(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() output
             return VerticalCRS.from_epsg(5713)
         return None
 
-    def to_csrspy(self) -> VerticalDatum:
+    def to_csrsrs(self) -> VerticalDatum:
         return {
             TrxVd.WGS84: VerticalDatum.WGS84,
             TrxVd.GRS80: VerticalDatum.GRS80,
@@ -141,7 +141,7 @@ class TrxReference(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() 
         else:
             raise KeyError(f"No implementation found for {self}")
 
-    def to_csrspy(self) -> Reference:
+    def to_csrsrs(self) -> Reference:
         return {
             TrxReference.NAD83CSRS: Reference.NAD83CSRS,
             TrxReference.WGS84: Reference.WGS84,
@@ -202,7 +202,7 @@ class TrxCoordType(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() 
             raise ValueError(f"Unsupported UTM zone {zone}")
         return cls(f"UTM{zone}")
 
-    def to_csrspy(self) -> CoordType:
+    def to_csrsrs(self) -> CoordType:
         return {
             TrxCoordType.CART: CoordType.CART,
             TrxCoordType.GEOG: CoordType.GEOG,
@@ -264,12 +264,12 @@ class ReferenceConfig(BaseModel):
 
         return xy_crs
 
-    def to_csrspy(self) -> dict:
+    def to_csrsrs(self) -> dict:
         return {
-            "ref_frame": self.ref_frame.to_csrspy(),
+            "ref_frame": self.ref_frame.to_csrsrs(),
             "epoch": date_to_decimal_year(self.epoch),
-            "vd": self.vd.to_csrspy(),
-            "coords": self.coord_type.to_csrspy(),
+            "vd": self.vd.to_csrsrs(),
+            "coords": self.coord_type.to_csrsrs(),
         }
 
 
@@ -278,11 +278,11 @@ class TransformConfig(BaseModel):
     destination: ReferenceConfig
     max_workers: int = os.cpu_count()
 
-    def to_csrspy(self) -> CSRSPYConfig:
-        s = self.origin.to_csrspy()
-        t = self.destination.to_csrspy()
+    def to_csrsrs(self) -> CSRSRSConfig:
+        s = self.origin.to_csrsrs()
+        t = self.destination.to_csrsrs()
 
-        return CSRSPYConfig(
+        return CSRSRSConfig(
             s_ref_frame=s["ref_frame"],
             s_coords=s["coords"],
             s_vd=s["vd"],

@@ -7,7 +7,7 @@ authors = [{ name = "Taylor Denouden", email = "taylor.denouden@hakai.org" }]
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "csrspy>=0.8.0",
+    "csrsrs>=0.2.0",
     "laspy>=2.6.1",
     "laszip>=0.2.3",
     "loguru>=0.7.3",

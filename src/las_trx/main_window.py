@@ -5,7 +5,7 @@ import queue
 from datetime import date
 from queue import Queue
 
-from csrspy.utils import sync_missing_grid_files
+from csrsrs.utils import sync_missing_grid_files
 from loguru import logger
 from PyQt6 import uic
 from PyQt6.QtCore import QThread, pyqtSignal as Signal
