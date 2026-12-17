@@ -21,10 +21,6 @@ class ProcessingConstants:
 class FileConstants:
     """File-related constants."""
 
-    LAS_EXTENSIONS = ("*.las", "*.laz")
-    CONFIG_EXTENSION = "*.json"
-    LOG_EXTENSION = "*.log"
-
     # File dialog filters
     LAS_FILTER = "LAS Files (*.las *.laz)"
     CONFIG_FILTER = "Config Files (*.json)"
