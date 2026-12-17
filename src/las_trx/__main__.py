@@ -3,13 +3,22 @@
 import logging
 import os
 import sys
+from datetime import date
 from multiprocessing import freeze_support
+from pathlib import Path
 from queue import Queue
 
 from loguru import logger
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 
+from las_trx.config import ReferenceConfig, TransformConfig, TrxCoordType, TrxReference, TrxVd
 from las_trx.main_window import LogDisplayThread, LogWriteStream, MainWindow
+from las_trx.transformation import FileDone, plan_batch, run_batch
+
+# Set to a directory containing in.las to have the app transform it to in.laz and quit. Used by
+# packaging/smoke_test.py to check that frozen builds can run the process pool.
+SMOKE_TEST_ENV = "LAS_TRX_SMOKE_TEST"
 
 
 def main() -> None:
@@ -41,8 +50,29 @@ def main() -> None:
     app.aboutToQuit.connect(log_thread.requestInterruption)
     log_thread.start()
 
-    # Run application
-    sys.exit(app.exec())
+    if smoke_dir := os.getenv(SMOKE_TEST_ENV):
+        QTimer.singleShot(0, lambda: app.exit(_smoke_test(Path(smoke_dir))))
+
+    exit_code = app.exec()
+    log_thread.wait()
+    sys.exit(exit_code)
+
+
+def _smoke_test(directory: Path) -> int:
+    """Transform directory/in.las from ITRF2014 geographic to NAD83(CSRS) UTM 10. Returns an exit code."""
+    epoch = date(2010, 1, 1)
+    config = TransformConfig(
+        origin=ReferenceConfig(
+            ref_frame=TrxReference.ITRF14, epoch=epoch, vd=TrxVd.GRS80, coord_type=TrxCoordType.GEOG
+        ),
+        destination=ReferenceConfig(
+            ref_frame=TrxReference.NAD83CSRS, epoch=epoch, vd=TrxVd.GRS80, coord_type=TrxCoordType.UTM10
+        ),
+        max_workers=1,
+    )
+    jobs = plan_batch(str(directory / "in.las"), str(directory / "{}"))
+    events = list(run_batch(config, jobs))
+    return 0 if any(isinstance(e, FileDone) for e in events) else 1
 
 
 if __name__ == "__main__":
