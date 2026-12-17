@@ -1,14 +1,11 @@
-"""Improved worker thread with proper resource management and separation of concerns."""
-
-import threading
-from time import sleep
+"""Qt thread that runs a batch transformation and reports it through signals."""
 
 from loguru import logger
 from PyQt6.QtCore import QThread, pyqtSignal as Signal
 
 from las_trx.config import TransformConfig
 from las_trx.constants import UIConstants
-from las_trx.transformation import TransformationError, TransformationManager
+from las_trx.transformation import FileDone, FileFailed, Progress, TransformationError, plan_batch, run_batch
 
 
 class TransformWorker(QThread):
@@ -37,11 +34,10 @@ class TransformWorker(QThread):
         self.config = config
         self.input_pattern = input_pattern
         self.output_pattern = output_pattern
-        self.transformation_manager: TransformationManager | None = None
         self._should_stop = False
 
     def stop_transformation(self) -> None:
-        """Request transformation to stop."""
+        """Request transformation to stop. Running files are abandoned and their partial output removed."""
         self._should_stop = True
         logger.info("Stop requested for transformation")
 
@@ -50,43 +46,31 @@ class TransformWorker(QThread):
         self.started.emit()
 
         try:
-            # Create transformation manager
-            self.transformation_manager = TransformationManager(self.config, self.input_pattern, self.output_pattern)
+            jobs = plan_batch(self.input_pattern, self.output_pattern)
+            succeeded = failed = 0
 
-            # Start progress monitoring thread
-            progress_thread = threading.Thread(target=self._monitor_progress, daemon=True)
-            progress_thread.start()
+            for event in run_batch(
+                self.config,
+                jobs,
+                should_stop=lambda: self._should_stop,
+                poll_interval=UIConstants.PROGRESS_UPDATE_INTERVAL,
+            ):
+                if isinstance(event, Progress):
+                    self.progress.emit(int(100 * event.fraction))
+                elif isinstance(event, FileDone):
+                    succeeded += 1
+                    self.file_completed.emit(str(event.input_file), str(event.output_file))
+                elif isinstance(event, FileFailed):
+                    failed += 1
+                    self.error.emit(TransformationError(f"Failed to transform {event.input_file}: {event.error}"))
 
-            # Track if any transformation failed
-            has_errors = False
-            error_count = 0
-            success_count = 0
-
-            # Execute transformations
-            for input_file, output_file, exception in self.transformation_manager.execute_transformations():
-                # Check if stop was requested
-                if self._should_stop:
-                    logger.info("Transformation stopped by user request")
-                    return
-
-                if exception:
-                    has_errors = True
-                    error_count += 1
-                    logger.error(f"Failed to transform {input_file}: {exception}")
-                    self.error.emit(TransformationError(f"Failed to transform {input_file}: {exception}"))
-                else:
-                    success_count += 1
-                    self.file_completed.emit(str(input_file), str(output_file))
-
-                # Small delay to allow UI updates
-                sleep(UIConstants.PROGRESS_UPDATE_INTERVAL / 10)
-
-            # Emit final result
-            if not has_errors:
-                logger.info(f"All {success_count} file(s) transformed successfully")
-                self.success.emit()
+            if self._should_stop:
+                logger.info("Transformation stopped by user request")
+            elif failed:
+                logger.warning(f"Transformation completed with errors: {succeeded} succeeded, {failed} failed")
             else:
-                logger.warning(f"Transformation completed with errors: {success_count} succeeded, {error_count} failed")
+                logger.info(f"All {succeeded} file(s) transformed successfully")
+                self.success.emit()
 
         except Exception as e:
             logger.error(f"Transformation failed: {e}")
@@ -94,52 +78,14 @@ class TransformWorker(QThread):
         finally:
             self.finished.emit()
 
-    def _monitor_progress(self) -> None:
-        """Monitor progress in a separate thread and emit updates."""
-        if not self.transformation_manager:
-            return
-
-        last_progress = -1
-
-        while not self._should_stop and self.transformation_manager:
-            try:
-                # Get current progress from the shared counter
-                with self.transformation_manager.lock:
-                    current_value = self.transformation_manager.current_iter.value
-
-                if self.transformation_manager.total_iterations > 0:
-                    progress = int(100 * current_value / float(self.transformation_manager.total_iterations))
-                    # Only emit if progress changed to avoid flooding the UI
-                    if progress != last_progress:
-                        self.progress.emit(progress)
-                        last_progress = progress
-
-                # Sleep briefly to avoid excessive CPU usage
-                sleep(UIConstants.PROGRESS_UPDATE_INTERVAL / 1000)  # Convert ms to seconds
-
-            except Exception as e:
-                logger.debug(f"Progress monitoring error: {e}")
-                break
-
-    def _update_progress(self, progress: int) -> None:
-        """Update progress signal.
-
-        Args:
-            progress: Progress percentage (0-100)
-        """
-        self.progress.emit(progress)
-
     def cleanup(self) -> None:
-        """Clean up resources."""
+        """Stop the transformation, if running, and wait for the thread to exit."""
         if self.isRunning():
             self.stop_transformation()
-            # Wait for thread to finish with timeout
-            if not self.wait(5000):  # 5 second timeout
+            if not self.wait(5000):
                 logger.warning("Thread did not finish gracefully, terminating")
                 self.terminate()
-                self.wait()  # Wait for termination
-
-        self.transformation_manager = None
+                self.wait()
         logger.debug("Worker cleanup completed")
 
     def __del__(self) -> None:
