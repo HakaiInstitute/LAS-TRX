@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from las_trx.config import (
     ReferenceConfig,
     TransformConfig,
@@ -443,3 +445,9 @@ def test_t_crs_itrf_cart_cgvd28() -> None:
     )
     assert config.destination.crs.is_geocentric
     # assert config.destination.crs.name == "ITRF2014 + CGVD28 height"
+
+
+@pytest.mark.parametrize("enum_cls", [TrxReference, TrxVd, TrxCoordType])
+def test_every_option_maps_to_csrsrs(enum_cls: type) -> None:
+    for member in enum_cls:
+        assert member.to_csrsrs().name == member.name

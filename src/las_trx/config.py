@@ -2,6 +2,7 @@ import enum
 import os
 from datetime import date
 
+from csrsrs import CSRSTransformer
 from csrsrs.enums import CoordType, Reference, VerticalDatum
 from csrsrs.utils import date_to_decimal_year
 from pydantic import BaseModel
@@ -15,17 +16,6 @@ from pyproj.crs import (
 )
 from pyproj.crs.coordinate_operation import UTMConversion
 from pyproj.crs.coordinate_system import Cartesian2DCS
-
-
-class CSRSRSConfig(BaseModel):
-    s_ref_frame: Reference
-    s_epoch: float
-    s_vd: VerticalDatum
-    s_coords: CoordType
-    t_ref_frame: Reference
-    t_epoch: float
-    t_vd: VerticalDatum
-    t_coords: CoordType
 
 
 class TrxVd(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() output
@@ -77,13 +67,7 @@ class TrxVd(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() output
         return None
 
     def to_csrsrs(self) -> VerticalDatum:
-        return {
-            TrxVd.WGS84: VerticalDatum.WGS84,
-            TrxVd.GRS80: VerticalDatum.GRS80,
-            TrxVd.CGG2013A: VerticalDatum.CGG2013A,
-            TrxVd.CGG2013: VerticalDatum.CGG2013,
-            TrxVd.HT2_2010v70: VerticalDatum.HT2_2010v70,
-        }[self]
+        return VerticalDatum[self.name]
 
 
 class TrxReference(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() output
@@ -142,24 +126,7 @@ class TrxReference(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() 
             raise KeyError(f"No implementation found for {self}")
 
     def to_csrsrs(self) -> Reference:
-        return {
-            TrxReference.NAD83CSRS: Reference.NAD83CSRS,
-            TrxReference.WGS84: Reference.WGS84,
-            TrxReference.ITRF20: Reference.ITRF20,
-            TrxReference.ITRF14: Reference.ITRF14,
-            TrxReference.ITRF08: Reference.ITRF08,
-            TrxReference.ITRF05: Reference.ITRF05,
-            TrxReference.ITRF00: Reference.ITRF00,
-            TrxReference.ITRF97: Reference.ITRF97,
-            TrxReference.ITRF96: Reference.ITRF96,
-            TrxReference.ITRF94: Reference.ITRF94,
-            TrxReference.ITRF93: Reference.ITRF93,
-            TrxReference.ITRF92: Reference.ITRF92,
-            TrxReference.ITRF91: Reference.ITRF91,
-            TrxReference.ITRF90: Reference.ITRF90,
-            TrxReference.ITRF89: Reference.ITRF89,
-            TrxReference.ITRF88: Reference.ITRF88,
-        }[self]
+        return Reference[self.name]
 
 
 class TrxCoordType(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() output
@@ -203,31 +170,7 @@ class TrxCoordType(str, enum.Enum):  # noqa: UP042 - StrEnum would change str() 
         return cls(f"UTM{zone}")
 
     def to_csrsrs(self) -> CoordType:
-        return {
-            TrxCoordType.CART: CoordType.CART,
-            TrxCoordType.GEOG: CoordType.GEOG,
-            TrxCoordType.UTM3: CoordType.UTM3,
-            TrxCoordType.UTM4: CoordType.UTM4,
-            TrxCoordType.UTM5: CoordType.UTM5,
-            TrxCoordType.UTM6: CoordType.UTM6,
-            TrxCoordType.UTM7: CoordType.UTM7,
-            TrxCoordType.UTM8: CoordType.UTM8,
-            TrxCoordType.UTM9: CoordType.UTM9,
-            TrxCoordType.UTM10: CoordType.UTM10,
-            TrxCoordType.UTM11: CoordType.UTM11,
-            TrxCoordType.UTM12: CoordType.UTM12,
-            TrxCoordType.UTM13: CoordType.UTM13,
-            TrxCoordType.UTM14: CoordType.UTM14,
-            TrxCoordType.UTM15: CoordType.UTM15,
-            TrxCoordType.UTM16: CoordType.UTM16,
-            TrxCoordType.UTM17: CoordType.UTM17,
-            TrxCoordType.UTM18: CoordType.UTM18,
-            TrxCoordType.UTM19: CoordType.UTM19,
-            TrxCoordType.UTM20: CoordType.UTM20,
-            TrxCoordType.UTM21: CoordType.UTM21,
-            TrxCoordType.UTM22: CoordType.UTM22,
-            TrxCoordType.UTM23: CoordType.UTM23,
-        }[self]
+        return CoordType[self.name]
 
 
 class ReferenceConfig(BaseModel):
@@ -264,31 +207,22 @@ class ReferenceConfig(BaseModel):
 
         return xy_crs
 
-    def to_csrsrs(self) -> dict:
-        return {
-            "ref_frame": self.ref_frame.to_csrsrs(),
-            "epoch": date_to_decimal_year(self.epoch),
-            "vd": self.vd.to_csrsrs(),
-            "coords": self.coord_type.to_csrsrs(),
-        }
-
 
 class TransformConfig(BaseModel):
     origin: ReferenceConfig
     destination: ReferenceConfig
     max_workers: int = os.cpu_count()
 
-    def to_csrsrs(self) -> CSRSRSConfig:
-        s = self.origin.to_csrsrs()
-        t = self.destination.to_csrsrs()
-
-        return CSRSRSConfig(
-            s_ref_frame=s["ref_frame"],
-            s_coords=s["coords"],
-            s_vd=s["vd"],
-            s_epoch=s["epoch"],
-            t_ref_frame=t["ref_frame"],
-            t_coords=t["coords"],
-            t_vd=t["vd"],
-            t_epoch=t["epoch"],
+    def build_transformer(self) -> CSRSTransformer:
+        """Build the csrsrs transformer that converts origin coordinates to destination coordinates."""
+        o, d = self.origin, self.destination
+        return CSRSTransformer(
+            s_ref_frame=o.ref_frame.to_csrsrs(),
+            s_epoch=date_to_decimal_year(o.epoch),
+            s_vd=o.vd.to_csrsrs(),
+            s_coords=o.coord_type.to_csrsrs(),
+            t_ref_frame=d.ref_frame.to_csrsrs(),
+            t_epoch=date_to_decimal_year(d.epoch),
+            t_vd=d.vd.to_csrsrs(),
+            t_coords=d.coord_type.to_csrsrs(),
         )

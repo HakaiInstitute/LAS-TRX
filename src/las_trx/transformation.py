@@ -136,7 +136,7 @@ def transform_file(
         TransformationError: If transformation fails
     """
     try:
-        transformer = CSRSTransformer(**config.to_csrsrs().model_dump(exclude_none=True))
+        transformer = config.build_transformer()
 
         with laspy.open(str(input_file)) as in_las:
             # Prepare output header

@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import laspy
 import numpy as np
 import pytest
-from csrsrs import CSRSTransformer
 
 from las_trx.config import ReferenceConfig, TransformConfig, TrxCoordType, TrxReference, TrxVd
 from las_trx.transformation import transform_file
@@ -27,8 +26,7 @@ CONFIG = TransformConfig(
 
 
 def test_config_builds_transformer_matching_trx() -> None:
-    transformer = CSRSTransformer(**CONFIG.to_csrsrs().model_dump(exclude_none=True))
-    out = transformer.transform_array(np.array([TRX_INPUT]))
+    out = CONFIG.build_transformer().transform_array(np.array([TRX_INPUT]))
     np.testing.assert_allclose(out[0], TRX_EXPECTED, atol=1e-3)
 
 
