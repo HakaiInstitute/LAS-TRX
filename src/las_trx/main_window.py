@@ -26,7 +26,7 @@ from las_trx.file_operations import (
     save_config_to_file,
 )
 from las_trx.main_form import MainForm
-from las_trx.utils import get_upgrade_version, resource_path
+from las_trx.utils import get_upgrade_version, release_version, resource_path
 from las_trx.worker import TransformWorker
 
 
@@ -128,7 +128,7 @@ class MainWindow(QMainWindow):
             label.setText(
                 f'<a href="{upgrade_version["html_url"]}">'
                 '<span style="text-decoration: underline; color:rgb(153, 193, 241)">'
-                f"New version available (v{upgrade_version['tag_name']})"
+                f"New version available (v{release_version(upgrade_version)})"
                 f"</span></a>"
             )
 

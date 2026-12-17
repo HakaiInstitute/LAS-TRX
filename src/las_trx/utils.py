@@ -40,14 +40,19 @@ def fetch_releases() -> list[Mapping[str, Any]] | None:
     return response.json()
 
 
+def release_version(release: Mapping[str, Any]) -> str:
+    """The release's version without the tag's "v" prefix, e.g. "0.7.1" for tag "v0.7.1"."""
+    return release["tag_name"].removeprefix("v")
+
+
 def choose_upgrade(current_version: str, releases: list[Mapping[str, Any]]) -> Mapping[str, Any] | None:
     """Pick the newest stable release that is newer than ``current_version``.
 
     ``releases`` is newest first, as GitHub returns them. If ``current_version`` isn't among them,
     every stable release counts as newer.
     """
-    tags = [r["tag_name"] for r in releases]
-    newer = releases[: tags.index(current_version)] if current_version in tags else releases
+    versions = [release_version(r) for r in releases]
+    newer = releases[: versions.index(current_version)] if current_version in versions else releases
     stable = [r for r in newer if not r["prerelease"] and not r["draft"]]
     return stable[0] if stable else None
 
